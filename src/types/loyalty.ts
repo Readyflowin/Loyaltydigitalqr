@@ -22,6 +22,34 @@ export interface EnrollmentConfig {
 
 export const DEFAULT_ENROLLMENT: EnrollmentConfig = { mobile: 'required', email: 'optional' };
 
+/** One slice of the optional "spin the wheel" game shown on the public card page. */
+export interface SpinWheelSection {
+  id: string;
+  /** The reward on this slice, e.g. "10% off" or "Better luck next time". */
+  label: string;
+  /** Relative chance weight (0–100) the shop owner sets. Normalised across slices. */
+  probability: number;
+  /** Slice fill colour. */
+  color: string;
+}
+
+/** Optional gamified reward wheel, configured per business by the shop owner. */
+export interface SpinWheelConfig {
+  enabled: boolean;
+  /** 3 to 8 slices. */
+  sections: SpinWheelSection[];
+}
+
+/** Palette used to colour new wheel slices. */
+export const SPIN_WHEEL_COLORS = ['#3027F5', '#E8426E', '#16A34A', '#F97316', '#0EA5E9', '#7C3AED', '#E4C174', '#DC2626'];
+
+/** The default wheel a shop starts from: three equal-chance slices. */
+export const DEFAULT_SPIN_SECTIONS: SpinWheelSection[] = [
+  { id: 'sec_a', label: '10% off', probability: 33, color: SPIN_WHEEL_COLORS[0] },
+  { id: 'sec_b', label: 'Free add-on', probability: 33, color: SPIN_WHEEL_COLORS[1] },
+  { id: 'sec_c', label: 'Better luck next time', probability: 34, color: SPIN_WHEEL_COLORS[2] },
+];
+
 export interface LoyaltyProgramConfig {
   id: string;
   businessId: string;
@@ -35,6 +63,8 @@ export interface LoyaltyProgramConfig {
   status: LoyaltyProgramStatus;
   /** Contact fields the self sign-up form collects. Falls back to DEFAULT_ENROLLMENT. */
   enrollment?: EnrollmentConfig;
+  /** Optional spin-the-wheel game. Absent/disabled means no game is shown. */
+  spinWheel?: SpinWheelConfig;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,6 +123,12 @@ export interface CustomerRecord {
     sms: boolean;
     consentDate?: string;
   };
+  /** Set when this member joined via another member's referral link (that member's id). */
+  referredBy?: string;
+  /** True once the referrer has been paid their one-time bonus for this member's first visit. */
+  referralRewarded?: boolean;
+  /** How many members this customer has successfully referred (earned a bonus for). */
+  referralCount?: number;
 }
 
 export type LoyaltyEventType =
@@ -100,6 +136,7 @@ export type LoyaltyEventType =
   | 'reward_unlocked'
   | 'reward_redeemed'
   | 'customer_enrolled'
+  | 'referral_bonus'
   | 'program_updated';
 
 export interface LoyaltyEvent {

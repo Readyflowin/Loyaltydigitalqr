@@ -21,6 +21,7 @@ import { LoyaltyCardPreview } from '../../onboarding/LoyaltyCardPreview';
 import { LoyaltyProgramEditModal } from './LoyaltyProgramEditModal';
 import { StampIssuanceModal } from './StampIssuanceModal';
 import { StampRequestsPanel } from './StampRequestsPanel';
+import { SpinWheelSettings } from './SpinWheelSettings';
 import { RewardRedemptionModal } from '../customers/RewardRedemptionModal';
 
 interface LoyaltyProgramViewProps {
@@ -140,6 +141,9 @@ export const LoyaltyProgramView: React.FC<LoyaltyProgramViewProps> = ({
         </div>
 
       </div>
+
+      {/* 3b. Spin-the-Wheel game configuration */}
+      <SpinWheelSettings business={business} />
 
       {/* 4. Recent Audit History Table */}
       <div className="rounded-3xl bg-card border border-border p-6 sm:p-8 shadow-xs">

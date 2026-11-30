@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { Gift, Loader2, Moon, Sun, Info, Stamp, CheckCircle2, XCircle } from 'lucide-react';
+import { WheelIcon, shade } from '../components/ui/WheelFace';
 import { useRouter } from '../router';
-import { db } from '../lib/firebase';
+import { db, getPublicAppOrigin } from '../lib/firebase';
 import { businessService } from '../services/businessService';
 import { loyaltyService, enrollmentRules } from '../services/loyaltyService';
 import { stampRequestService } from '../services/stampRequestService';
@@ -11,6 +12,7 @@ import type { Business } from '../types/business';
 import type { EnrollmentConfig, StampRequest } from '../types/loyalty';
 import { LoyaltyCard } from '../components/ui';
 import { SocialLinksBar } from '../components/public/SocialLinksBar';
+import { SpinWheelModal } from '../components/public/SpinWheelModal';
 import { ExperienceModal } from '../components/public/ExperienceModal';
 
 interface PublicLoyaltyCardPageProps {
@@ -24,6 +26,7 @@ interface MemberCard {
   currentStamps: number;
   lifetimeStamps: number;
   totalVisits: number;
+  referralCount: number;
   enrolledAt: string | null;
   lastVisitAt: string | null;
   rewards: Array<{
@@ -49,10 +52,13 @@ const inputClass =
  *   /card/:slug/:memberId  the customer's live stamp card
  */
 export const PublicLoyaltyCardPage: React.FC<PublicLoyaltyCardPageProps> = ({ theme, onThemeToggle }) => {
-  const { currentPath, navigate } = useRouter();
+  const { currentPath, navigate, searchParams } = useRouter();
   const parts = currentPath.replace(/^\/card\/?/, '').split('/');
   const slug = decodeURIComponent(parts[0] || '');
   const memberId = parts[1] ? decodeURIComponent(parts[1]) : '';
+  // Referral: a ?ref=<memberId> link credits that member on this new join's first visit.
+  const referredBy = searchParams.get('ref') || undefined;
+  const [spinOpen, setSpinOpen] = useState(false);
 
   const business = businessService.findBusinessBySlug(slug);
   const program = business ? loyaltyService.getProgram(business.id) : null;
@@ -96,12 +102,27 @@ export const PublicLoyaltyCardPage: React.FC<PublicLoyaltyCardPageProps> = ({ th
 
   const accent = program.accentColor || business.accentColor || '#3027F5';
   const logoUrl = (business as typeof business & { logoUrl?: string | null }).logoUrl;
+  const spin = program.spinWheel;
+  const spinEnabled = !!(spin && spin.enabled && spin.sections && spin.sections.length >= 2);
 
   return (
     <div className="min-h-screen px-4 py-4 sm:py-8">
       <div className="max-w-md mx-auto">
-        <header className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* Top-left spin-the-wheel game trigger (only when the shop enables it) */}
+            {spinEnabled && (
+              <button
+                type="button"
+                onClick={() => setSpinOpen(true)}
+                aria-label="Spin to win"
+                className="flex-shrink-0 inline-flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full text-white text-xs font-bold shadow-md ring-1 ring-white/20 hover:-translate-y-0.5 transition-transform cursor-pointer"
+                style={{ background: `linear-gradient(145deg, ${shade(accent, 0.22)}, ${shade(accent, -0.18)})` }}
+              >
+                <WheelIcon className="w-4 h-4" />
+                <span>Spin &amp; Win</span>
+              </button>
+            )}
             <div
               className="w-11 h-11 rounded-2xl flex items-center justify-center text-white font-heading font-black text-lg overflow-hidden flex-shrink-0"
               style={{ backgroundColor: accent }}
@@ -116,7 +137,7 @@ export const PublicLoyaltyCardPage: React.FC<PublicLoyaltyCardPageProps> = ({ th
           <button
             type="button"
             onClick={() => onThemeToggle(theme === 'dark' ? 'light' : 'dark')}
-            className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer flex-shrink-0"
             aria-label="Toggle theme"
           >
             {theme === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
@@ -139,11 +160,21 @@ export const PublicLoyaltyCardPage: React.FC<PublicLoyaltyCardPageProps> = ({ th
               rewardDescription={program.rewardDescription}
               terms={program.terms}
               enrollment={enrollmentRules(program)}
+              referredBy={referredBy}
             />
             <SocialLinksBar business={business} />
           </div>
         )}
       </div>
+
+      {spinEnabled && spinOpen && spin && (
+        <SpinWheelModal
+          onClose={() => setSpinOpen(false)}
+          businessId={business.id}
+          sections={spin.sections}
+          accent={accent}
+        />
+      )}
     </div>
   );
 };
@@ -156,7 +187,8 @@ const JoinForm: React.FC<{
   rewardDescription: string;
   terms?: string;
   enrollment: EnrollmentConfig;
-}> = ({ businessId, slug, accent, stampsRequired, rewardDescription, terms, enrollment }) => {
+  referredBy?: string;
+}> = ({ businessId, slug, accent, stampsRequired, rewardDescription, terms, enrollment, referredBy }) => {
   const { navigate } = useRouter();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -187,6 +219,7 @@ const JoinForm: React.FC<{
       phoneNumber: showMobile ? phone : undefined,
       email: showEmail ? email : undefined,
       marketingConsent: consent,
+      referredBy,
     });
     setSubmitting(false);
     if (!res.success) {
@@ -203,6 +236,12 @@ const JoinForm: React.FC<{
 
   return (
     <div className="rounded-3xl bg-card border border-border p-6 shadow-xl">
+      {referredBy && (
+        <div className="flex items-center gap-2.5 p-3 rounded-2xl mb-4 text-sm" style={{ backgroundColor: `${accent}1A` }}>
+          <Gift className="w-5 h-5 flex-shrink-0" style={{ color: accent }} />
+          <span className="font-semibold text-foreground">A friend invited you — you both earn a bonus stamp on your first visit. 🎉</span>
+        </div>
+      )}
       <div className="flex items-start gap-3 p-4 rounded-2xl mb-6" style={{ backgroundColor: `${accent}14` }}>
         <Gift className="w-6 h-6 flex-shrink-0" style={{ color: accent }} />
         <div className="text-sm">
@@ -526,8 +565,18 @@ const MemberCardView: React.FC<{ business: Business; slug: string; memberId: str
         </div>
       )}
 
-      {/* Stay connected and leave review links (Google, Instagram, TikTok) */}
-      <SocialLinksBar business={business} />
+      {/* Referral button + follow / review links. The referral button opens a
+          popup with the member's own link and the bonus-stamp benefits. */}
+      <SocialLinksBar
+        business={business}
+        referral={{
+          origin: getPublicAppOrigin(),
+          slug,
+          memberId,
+          referralCount: card.referralCount || 0,
+          accent,
+        }}
+      />
 
       <div className="px-3 py-2.5 rounded-2xl bg-muted text-xs text-muted-foreground flex items-center gap-2">
         <Info className="w-4 h-4 flex-shrink-0" />

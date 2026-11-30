@@ -58,6 +58,7 @@ export function toMemberCard(customer: DocumentData): DocumentData | null {
     currentStamps: customer.currentStamps || 0,
     lifetimeStamps: customer.lifetimeStamps || 0,
     totalVisits: customer.totalVisits || 0,
+    referralCount: customer.referralCount || 0,
     enrolledAt: customer.enrolledAt || null,
     lastVisitAt: customer.lastVisitAt || null,
     rewards: rewards.map((r: DocumentData) => ({
@@ -287,7 +288,7 @@ class LoyaltyService {
    */
   async selfEnroll(
     businessId: string,
-    input: { name: string; phoneNumber?: string; email?: string; marketingConsent: boolean }
+    input: { name: string; phoneNumber?: string; email?: string; marketingConsent: boolean; referredBy?: string }
   ): Promise<{ success: true; memberId: string } | { success: false; error: string; alreadyMember?: boolean }> {
     const program = this.getProgram(businessId);
     if (program.status !== 'active') {
@@ -323,8 +324,16 @@ class LoyaltyService {
     }
 
     const now = new Date().toISOString();
+    const customerId = `cust_${newId()}`;
+    // Who referred them (another member's id from a ?ref= link). Kept only if it
+    // looks like a real member id and isn't the new member themselves.
+    const referrerId = (input.referredBy || '').trim();
+    const referredBy =
+      referrerId && referrerId.startsWith('cust_') && referrerId.length <= 64 && referrerId !== customerId
+        ? referrerId
+        : undefined;
     const customer: CustomerRecord = {
-      id: `cust_${newId()}`,
+      id: customerId,
       businessId,
       name,
       email: email || undefined,
@@ -335,6 +344,7 @@ class LoyaltyService {
       lifetimeStamps: 0,
       rewards: [],
       status: 'active',
+      referredBy,
       marketingConsent: {
         email: input.marketingConsent && !!email,
         sms: input.marketingConsent && !!phone,
@@ -483,6 +493,10 @@ class LoyaltyService {
         return { success: false, error: 'Cannot issue stamps to an archived customer profile.' };
       }
 
+      // Captured before the visit is recorded: the referral bonus is paid only
+      // on the referred member's very first approved visit.
+      const wasFirstVisit = customer.totalVisits === 0;
+
       const program = bundle.program;
       if (program.status === 'paused') {
         return { success: false, error: 'Loyalty program is currently paused. Resume program to issue stamps.' };
@@ -566,6 +580,59 @@ class LoyaltyService {
         idempotencyKey,
         details: `Issued ${stampsToAdd} stamp to ${customer.name}. Progress: ${newBalance}/${required} visits.`,
       });
+
+      // Referral reward: the member who referred this customer earns one bonus
+      // stamp the first time the referred customer completes an approved visit.
+      // One-time per referral, and only on that first visit.
+      if (wasFirstVisit && customer.referredBy && !customer.referralRewarded) {
+        customer.referralRewarded = true;
+        const referrer = bundle.customers.find(
+          (c) => c.id === customer.referredBy && c.id !== customer.id && c.status === 'active'
+        );
+        if (referrer) {
+          const refTotal = referrer.currentStamps + 1;
+          let refBalance = refTotal;
+          if (refTotal >= required) {
+            refBalance = refTotal % required;
+            const refReward: CustomerReward = {
+              id: `rew_${newId()}`,
+              rewardDescription: program.rewardDescription,
+              unlockedAt: new Date().toISOString(),
+              isRedeemed: false,
+              voucherCode: `REW-${shortCode(5)}`,
+            };
+            referrer.rewards.unshift(refReward);
+            bundle.events.unshift({
+              id: `evt_rew_${newId()}`,
+              businessId,
+              customerId: referrer.id,
+              customerName: referrer.name,
+              programId: program.id,
+              type: 'reward_unlocked',
+              timestamp: new Date().toISOString(),
+              staffIdentifier: 'Referral bonus',
+              rewardDescription: program.rewardDescription,
+              voucherCode: refReward.voucherCode,
+              details: `Referral milestone! Voucher #${refReward.voucherCode} (${program.rewardDescription}) unlocked for ${referrer.name}.`,
+            });
+          }
+          referrer.currentStamps = refBalance;
+          referrer.lifetimeStamps += 1;
+          referrer.referralCount = (referrer.referralCount || 0) + 1;
+          bundle.events.unshift({
+            id: `evt_ref_${newId()}`,
+            businessId,
+            customerId: referrer.id,
+            customerName: referrer.name,
+            programId: program.id,
+            type: 'referral_bonus',
+            timestamp: new Date().toISOString(),
+            staffIdentifier: 'Referral bonus',
+            stampsIssued: 1,
+            details: `Referral bonus: ${customer.name} joined via ${referrer.name}'s link and made their first visit. ${referrer.name} earned a stamp.`,
+          });
+        }
+      }
 
       data[businessId] = bundle;
       this.saveData(data);

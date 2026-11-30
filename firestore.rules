@@ -243,7 +243,10 @@ service cloud.firestore {
           && request.resource.data.rewards.size() == 0
           && request.resource.data.status == 'active'
           && isShortString(request.resource.data.name, 80)
-          && !request.resource.data.keys().hasAny(['notes'])
+          // 'referralCount' / 'referralRewarded' are set only by members (staff)
+          // later; a self sign-up may only carry a referredBy link id.
+          && !request.resource.data.keys().hasAny(['notes', 'referralCount', 'referralRewarded'])
+          && (!request.resource.data.keys().hasAny(['referredBy']) || isShortString(request.resource.data.referredBy, 64))
           && (hasPhone(request.resource.data) || hasEmail(request.resource.data))
           && (!hasPhone(request.resource.data)
                || getAfter(docPath(bizId, 'customerPhones',

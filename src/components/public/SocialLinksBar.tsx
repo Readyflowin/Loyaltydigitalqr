@@ -1,9 +1,21 @@
 import React, { useState, useEffect } from 'react';
+import { UserPlus } from 'lucide-react';
 import { businessService } from '../../services/businessService';
 import { getInstagramUrl, getTikTokUrl } from '../../utils/socialUrls';
+import { ReferralModal } from './ReferralModal';
 import type { Business } from '../../types/business';
 
 type Platform = 'google' | 'instagram' | 'tiktok';
+
+/** Referral details for the member whose card this bar is shown on. */
+export interface ReferralInfo {
+  origin: string;
+  slug: string;
+  memberId: string;
+  referralCount: number;
+  accent: string;
+  rewardWord?: string;
+}
 
 /** Official multi-colour Google "G". */
 const GoogleGlyph = () => (
@@ -55,14 +67,18 @@ const GLYPHS: Record<Platform, React.ReactNode> = {
 /**
  * Compact review / follow bar for public customer pages (loyalty card, order
  * tracker): a single row of official-logo icon buttons, sized to keep the whole
- * card page on one mobile screen. Each tap is counted via recordSocialTap.
- * Renders nothing until the owner enables and fills at least one channel.
+ * card page on one mobile screen. Each social tap is counted via recordSocialTap.
+ * When a `referral` is passed (on a member's own card), a referral button sits
+ * in the same row and opens the referral popup. Renders nothing only when there
+ * is neither a social channel nor a referral to show.
  */
-export const SocialLinksBar: React.FC<{ business: Business; title?: string }> = ({
+export const SocialLinksBar: React.FC<{ business: Business; title?: string; referral?: ReferralInfo }> = ({
   business,
   title = 'Follow & review us',
+  referral,
 }) => {
   const [social, setSocial] = useState(() => businessService.getSocialLinks(business.id));
+  const [referOpen, setReferOpen] = useState(false);
 
   useEffect(() => {
     const unsub = businessService.subscribe(() => {
@@ -82,17 +98,32 @@ export const SocialLinksBar: React.FC<{ business: Business; title?: string }> = 
     links.push({ platform: 'tiktok', label: 'Follow on TikTok', url: getTikTokUrl(social.tiktokHandleOrUrl.trim()) });
   }
 
-  if (links.length === 0) return null;
+  const hasSocial = links.length > 0;
+  if (!hasSocial && !referral) return null;
 
   const handleTap = (platform: Platform, url: string) => {
     void businessService.recordSocialTap(business.id, platform);
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
+  const barTitle = referral ? (hasSocial ? 'Refer, follow & review' : 'Refer a friend & earn') : title;
+
   return (
     <div className="rounded-2xl bg-card border border-border px-4 py-2.5 flex items-center justify-between gap-3">
-      <span className="text-xs font-bold text-muted-foreground leading-tight">{title}</span>
+      <span className="text-xs font-bold text-muted-foreground leading-tight">{barTitle}</span>
       <div className="flex items-center gap-2.5">
+        {referral && (
+          <button
+            type="button"
+            onClick={() => setReferOpen(true)}
+            aria-label="Refer a friend and earn a bonus stamp"
+            title="Refer a friend & earn"
+            className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs hover:shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer"
+            style={{ backgroundColor: referral.accent }}
+          >
+            <UserPlus className="w-5 h-5" />
+          </button>
+        )}
         {links.map((l) => (
           <button
             key={l.platform}
@@ -106,6 +137,18 @@ export const SocialLinksBar: React.FC<{ business: Business; title?: string }> = 
           </button>
         ))}
       </div>
+
+      {referral && referOpen && (
+        <ReferralModal
+          onClose={() => setReferOpen(false)}
+          origin={referral.origin}
+          slug={referral.slug}
+          memberId={referral.memberId}
+          referralCount={referral.referralCount}
+          accent={referral.accent}
+          rewardWord={referral.rewardWord}
+        />
+      )}
     </div>
   );
 };
