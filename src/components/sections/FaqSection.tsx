@@ -7,9 +7,15 @@ interface FaqSectionProps {
   theme?: ThemeMode;
 }
 
+/**
+ * Renders the Frequently Asked Questions accordion section.
+ * Allows multiple FAQ items to be expanded or collapsed simultaneously.
+ */
 export const FaqSection: React.FC<FaqSectionProps> = () => {
+  // Track currently expanded FAQ item IDs (defaulting to the first two key questions)
   const [openIds, setOpenIds] = useState<string[]>(['no-app', 'no-pos']);
 
+  // Toggle the open/closed state of a specific FAQ item by ID
   const toggleItem = (id: string) => {
     setOpenIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -27,9 +33,11 @@ export const FaqSection: React.FC<FaqSectionProps> = () => {
               GOT QUESTIONS?
             </span>
           </div>
+
           <h2 className="mt-4 text-3xl sm:text-4xl font-heading font-black tracking-tight text-foreground">
             Frequently Asked Questions
           </h2>
+
           <p className="mt-3 text-base sm:text-lg text-muted-foreground">
             Everything you need to know about setting up your digital loyalty program.
           </p>
@@ -39,6 +47,7 @@ export const FaqSection: React.FC<FaqSectionProps> = () => {
         <div className="mt-12 space-y-3.5">
           {FAQ_DATA.map((item) => {
             const isOpen = openIds.includes(item.id);
+
             return (
               <div
                 key={item.id}
@@ -48,6 +57,7 @@ export const FaqSection: React.FC<FaqSectionProps> = () => {
                     : 'bg-[#F8F7F2] dark:bg-[#111110] border-[#E5E3DB] dark:border-[rgba(228,193,116,0.18)] hover:border-black/20 dark:hover:border-[rgba(228,193,116,0.3)]'
                 }`}
               >
+                {/* Accordion Trigger Button */}
                 <button
                   type="button"
                   onClick={() => toggleItem(item.id)}
@@ -57,6 +67,7 @@ export const FaqSection: React.FC<FaqSectionProps> = () => {
                   <span className="font-heading font-bold text-base sm:text-lg text-foreground">
                     {item.question}
                   </span>
+
                   <div
                     className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 transition-all duration-200 ${
                       isOpen
@@ -72,6 +83,7 @@ export const FaqSection: React.FC<FaqSectionProps> = () => {
                   </div>
                 </button>
 
+                {/* Accordion Answer Panel */}
                 {isOpen && (
                   <div className="px-6 pb-6 pt-1 text-sm sm:text-base text-muted-foreground leading-relaxed border-t border-black/5 dark:border-white/5 animate-in fade-in duration-150">
                     {item.answer}
